@@ -202,7 +202,7 @@
     <div class="header-bar">
       <div>
         <h2>TB WHATSAPP BOT — Admin Panel</h2>
-        <small style="color:#94a3b8;">Welcome Message, Option Images & Broadcast</small>
+        <small style="color:#94a3b8;">Welcome Message, Menu Image, Option Images & Broadcast</small>
       </div>
       <a href="/" class="nav-link">← QR & Pairing Page</a>
     </div>
@@ -250,6 +250,9 @@
 
         <label>Welcome Image Direct Link (Postimages Direct Link - පළමු message එකට පමණි)</label>
         <input type="text" id="welcomeImageUrl" placeholder="https://i.postimg.cc/.../welcome.png" />
+
+        <label>Menu Image Direct Link (Postimages Direct Link - <code>menu</code> / <code>0</code> / <code>hi</code> එවූ විට)</label>
+        <input type="text" id="menuImageUrl" placeholder="https://i.postimg.cc/.../menu.png" />
 
         <label>Bot Header</label>
         <textarea id="botHeader"></textarea>
@@ -303,6 +306,7 @@
         const c = data.config || {};
         document.getElementById("welcomeMessage").value = c.welcomeMessage || "";
         document.getElementById("welcomeImageUrl").value = c.welcomeImageUrl || "";
+        document.getElementById("menuImageUrl").value = c.menuImageUrl || "";
         document.getElementById("botHeader").value = c.botHeader || "";
         document.getElementById("menuIntro").value = c.menuIntro || "";
         document.getElementById("menuFooter").value = c.menuFooter || "";
@@ -385,6 +389,7 @@
       const config = {
         welcomeMessage: document.getElementById("welcomeMessage").value,
         welcomeImageUrl: document.getElementById("welcomeImageUrl").value.trim(),
+        menuImageUrl: document.getElementById("menuImageUrl").value.trim(),
         botHeader: document.getElementById("botHeader").value,
         menuIntro: document.getElementById("menuIntro").value,
         menuFooter: document.getElementById("menuFooter").value,
