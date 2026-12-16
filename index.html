@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TB WHATSAPP BOT | QR & Pairing</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+    }
+    .card {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 24px;
+      max-width: 440px;
+      width: 100%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #334155;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    #qrBox img {
+      width: 230px;
+      height: 230px;
+      background: #fff;
+      padding: 8px;
+      border-radius: 10px;
+      margin: 10px auto;
+    }
+    .pairing-box {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid #334155;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    button {
+      width: 100%;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      background: #22c55e;
+      color: #052e16;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover { background: #16a34a; }
+    .code-display {
+      margin-top: 12px;
+      font-size: 22px;
+      letter-spacing: 4px;
+      font-weight: bold;
+      color: #4ade80;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>TB WHATSAPP BOT</h2>
+    <p style="font-size: 13px; color: #cbd5e1;">NEXT LEVEL COMBINED MATHS • TBMATHS.LK</p>
+    <div id="statusBadge" class="badge">Connecting...</div>
+
+    <div id="qrBox">
+      <p style="font-size: 13px; color: #94a3b8;">QR Code මෙහි දිස්වේ...</p>
+    </div>
+
+    <div class="pairing-box">
+      <h3>Pairing Code ලබා ගන්න</h3>
+      <input id="phoneInput" type="text" placeholder="94771234567 (Country code සමඟ)" />
+      <button onclick="requestPairing()">Get Pairing Code</button>
+      <div id="pairingResult" class="code-display"></div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const statusBadge = document.getElementById("statusBadge");
+    const qrBox = document.getElementById("qrBox");
+    const pairingResult = document.getElementById("pairingResult");
+
+    function updateUI(data) {
+      if (data.status) statusBadge.textContent = data.status;
+      if (data.qr) {
+        qrBox.innerHTML = `<img src="${data.qr}" alt="WhatsApp QR Code" />`;
+      } else if (data.status && data.status.includes("Connected")) {
+        qrBox.innerHTML = `<p style="color:#4ade80; font-weight:bold;">✅ WhatsApp සාර්ථකව සම්බන්ධ වී ඇත!</p>`;
+      }
+      if (data.pairingCode) {
+        pairingResult.textContent = data.pairingCode;
+      }
+    }
+
+    fetch("/api/state").then(r => r.json()).then(updateUI);
+    socket.on("status", updateUI);
+    socket.on("qr", updateUI);
+    socket.on("pairingCode", updateUI);
+    socket.on("connected", updateUI);
+
+    async function requestPairing() {
+      const phoneNumber = document.getElementById("phoneInput").value.trim();
+      pairingResult.textContent = "Generating...";
+      try {
+        const res = await fetch("/api/pairing-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phoneNumber })
+        });
+        const data = await res.json();
+        if (res.ok && data.pairingCode) {
+          pairingResult.textContent = data.pairingCode;
+        } else {
+          pairingResult.textContent = data.error || "Error";
+        }
+      } catch (e) {
+        pairingResult.textContent = "Request failed";
+      }
+    }
+  </script>
+</body>
+</html>
