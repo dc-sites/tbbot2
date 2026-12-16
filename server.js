@@ -284,9 +284,46 @@ function formatMessage(body) {
   return `${activeConfig.botHeader}\n\n${body}`;
 }
 
+async function sendTypingIndicator(jid, durationMs = 1200) {
+  if (!sock || !jid) return;
+  try {
+    await sock.presenceSubscribe(jid);
+    await sock.sendPresenceUpdate("composing", jid);
+    await new Promise((r) => setTimeout(r, durationMs));
+    await sock.sendPresenceUpdate("paused", jid);
+  } catch (err) {
+    // Presence update error එකකින් message යැවීම නවත්වන්නේ නැත
+  }
+}
+
+function evaluateSafeMath(expr) {
+  const normalized = String(expr || "")
+    .replace(/×/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/\^/g, "**")
+    .trim();
+
+  if (!normalized) {
+    throw new Error("Empty expression");
+  }
+
+  if (!/^[0-9+\-*/().%\s*]+$/.test(normalized)) {
+    throw new Error("Invalid characters");
+  }
+
+  const result = Function(`"use strict"; return (${normalized});`)();
+  if (typeof result !== "number" || !Number.isFinite(result)) {
+    throw new Error("Invalid result");
+  }
+
+  return Number(result.toFixed(8));
+}
+
 async function sendMessageWithOptionalImage(jid, textBody, imageUrl = "") {
   const fullText = formatMessage(textBody);
   const cleanImg = String(imageUrl || "").trim();
+
+  await sendTypingIndicator(jid, 1200);
 
   if (cleanImg) {
     try {
@@ -382,9 +419,46 @@ async function startBot() {
           ? await UserSession.findOne({ jid })
           : null;
 
+      const rawText = getMessageText(msg);
+      const text = rawText.toLowerCase();
+
+      if (text.startsWith(".calc")) {
+        const expr = rawText.slice(5).trim();
+        let calcReply = "";
+
+        if (!expr) {
+          calcReply = `🧮 *Calculator Usage*\n\nඋදාහරණය: *.calc (25 + 15) * 3*\n\n0️⃣ ප්‍රධාන මෙනුවට (Main Menu)`;
+        } else {
+          try {
+            const answer = evaluateSafeMath(expr);
+            calcReply = `🧮 *Calculator Result*\n\n• Expression: \`${expr}\`\n• Answer: *${answer}*\n\n0️⃣ ප්‍රධාන මෙනුවට (Main Menu)`;
+          } catch (err) {
+            calcReply = `❌ *Invalid Calculation*\n\nකරුණාකර නිවැරදි ගණිත ප්‍රකාශනයක් ඇතුළත් කරන්න.\nඋදා: *.calc 120 / 4 + 18*`;
+          }
+        }
+
+        if (mongoose.connection.readyState === 1) {
+          await UserSession.findOneAndUpdate(
+            { jid },
+            {
+              $set: {
+                pushName: msg.pushName || existingUser?.pushName || "",
+                step: "CALC",
+                updatedAt: new Date()
+              },
+              $inc: { messageCount: 1 },
+              $setOnInsert: { createdAt: new Date() }
+            },
+            { upsert: true }
+          );
+        }
+
+        await sendMessageWithOptionalImage(jid, calcReply, "");
+        return;
+      }
+
       const isFirstTimeUser = !existingUser;
       const userName = msg.pushName || existingUser?.pushName || "Student";
-      const text = getMessageText(msg).toLowerCase();
       const menus = activeConfig.extraMenus || [];
 
       let body = buildMainMenuBody();
