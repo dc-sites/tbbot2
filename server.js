@@ -36,6 +36,7 @@ const DEFAULT_CONFIG = {
   key: "main_config",
   botHeader: `*TB WHATSAPP BOT* 🤖\n*NEXT LEVEL COMBINED MATHS*\nEng | *THARAKA B. JAYATHILAKE*\n🌐 *TBMATHS.LK*`,
   welcomeImageUrl: "",
+  menuImageUrl: "",
   welcomeMessage: `ආයුබෝවන් <name> !\n*NEXT LEVEL COMBINED MATHS* වෙත ඔබව සාදරයෙන් පිළිගනිමු.`,
   menuIntro: `ඔබට අවශ්‍ය තොරතුර අංකයෙන් තෝරන්න:`,
   menuFooter: `_"menu"_ හෝ *"0"* ටයිප් කර නැවත ප්‍රධාන මෙනුවට එන්න.`,
@@ -144,6 +145,7 @@ const BotConfigSchema = new mongoose.Schema({
   key: { type: String, unique: true, default: "main_config" },
   botHeader: String,
   welcomeImageUrl: { type: String, default: "" },
+  menuImageUrl: { type: String, default: "" },
   welcomeMessage: { type: String, default: DEFAULT_CONFIG.welcomeMessage },
   menuIntro: String,
   menuFooter: String,
@@ -186,6 +188,7 @@ async function loadBotConfig() {
   activeConfig = {
     botHeader: doc.botHeader ?? DEFAULT_CONFIG.botHeader,
     welcomeImageUrl: doc.welcomeImageUrl ?? DEFAULT_CONFIG.welcomeImageUrl,
+    menuImageUrl: doc.menuImageUrl ?? DEFAULT_CONFIG.menuImageUrl,
     welcomeMessage: doc.welcomeMessage ?? DEFAULT_CONFIG.welcomeMessage,
     menuIntro: doc.menuIntro ?? DEFAULT_CONFIG.menuIntro,
     menuFooter: doc.menuFooter ?? DEFAULT_CONFIG.menuFooter,
@@ -473,7 +476,7 @@ async function startBot() {
         matchedStep = "MAIN";
       } else if (isMenuCommand) {
         body = buildMainMenuBody();
-        selectedImageUrl = "";
+        selectedImageUrl = activeConfig.menuImageUrl || "";
         matchedStep = "MAIN";
       } else {
         const numIndex = parseInt(text, 10) - 1;
@@ -558,6 +561,7 @@ app.post("/api/admin/save", async (req, res) => {
     activeConfig = {
       botHeader: config.botHeader ?? activeConfig.botHeader,
       welcomeImageUrl: String(config.welcomeImageUrl ?? activeConfig.welcomeImageUrl ?? "").trim(),
+      menuImageUrl: String(config.menuImageUrl ?? activeConfig.menuImageUrl ?? "").trim(),
       welcomeMessage: String(config.welcomeMessage ?? activeConfig.welcomeMessage ?? DEFAULT_CONFIG.welcomeMessage),
       menuIntro: config.menuIntro ?? activeConfig.menuIntro,
       menuFooter: config.menuFooter ?? activeConfig.menuFooter,
