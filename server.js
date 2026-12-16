@@ -37,13 +37,15 @@ const DEFAULT_CONFIG = {
   key: "main_config",
   botHeader: `*TB WHATSAPP BOT* 🤖\n*NEXT LEVEL COMBINED MATHS*\nEng | *THARAKA B. JAYATHILAKE*\n🌐 *TBMATHS.LK*`,
   welcomeImageUrl: "",
-  menuIntro: `ආයුබෝවන්! ඔබට අවශ්‍ය තොරතුර අංකයෙන් තෝරන්න:`,
+  welcomeMessage: `ආයුබෝවන් <name> !\n*NEXT LEVEL COMBINED MATHS* වෙත ඔබව සාදරයෙන් පිළිගනිමු.`,
+  menuIntro: `ඔබට අවශ්‍ය තොරතුර අංකයෙන් තෝරන්න:`,
   menuFooter: `_"menu"_ හෝ *"0"* ටයිප් කර නැවත ප්‍රධාන මෙනුවට එන්න.`,
   extraMenus: [
     {
       id: "schedule_2027",
       label: "2027 Class Schedule (සියලුම පන්ති කාලසටහන)",
       keywords: ["schedule", "2027"],
+      imageUrl: "",
       content: `📅 *2027 Class Schedule*
 
 *Main Revision-:*
@@ -77,6 +79,7 @@ const DEFAULT_CONFIG = {
       id: "main_revision",
       label: "Main Revision (ගම්පහ / නුගේගොඩ / රත්නපුර)",
       keywords: ["revision"],
+      imageUrl: "",
       content: `📌 *Main Revision-: Classes*
 • බ්‍රහස්පතින්දා 8.00am - 5.00pm *ගම්පහ*
 • සිකුරාදා 8.00am - 5.00pm *නුගේගොඩ*
@@ -88,6 +91,7 @@ const DEFAULT_CONFIG = {
       id: "theory_papers",
       label: "Theory & Paper Discussions (2027 & 2028)",
       keywords: ["theory", "paper"],
+      imageUrl: "",
       content: `📚 *Theory & Paper Discussions*
 • *2027 Theory* - බදාදා 8.00am - 1.00pm
 • *2028 Theory Class* - බදාදා 2.00pm - 5.30pm
@@ -101,6 +105,7 @@ const DEFAULT_CONFIG = {
       id: "special_sessions",
       label: "Special Sessions (Speed Revision / Upside Down / Short & Sweet)",
       keywords: ["speed", "upside", "short"],
+      imageUrl: "",
       content: `⚡ *Special Sessions*
 • *Speed Revision-:* බදාදා 8.00am - 1.00pm
 • *Upside Down -:* අගහරුවදා 7.00pm
@@ -112,6 +117,7 @@ const DEFAULT_CONFIG = {
       id: "web_details",
       label: "TBMATHS.LK Web Details",
       keywords: ["web", "tbmaths"],
+      imageUrl: "",
       content: `🌐 *TBMATHS.LK Web Details*
 • Website: *https://tbmaths.lk*
 • Subject: *NEXT LEVEL COMBINED MATHS (Eng)*
@@ -139,6 +145,7 @@ const BotConfigSchema = new mongoose.Schema({
   key: { type: String, unique: true, default: "main_config" },
   botHeader: String,
   welcomeImageUrl: { type: String, default: "" },
+  welcomeMessage: { type: String, default: DEFAULT_CONFIG.welcomeMessage },
   menuIntro: String,
   menuFooter: String,
   extraMenus: [
@@ -146,6 +153,7 @@ const BotConfigSchema = new mongoose.Schema({
       id: String,
       label: String,
       keywords: [String],
+      imageUrl: { type: String, default: "" },
       content: String
     }
   ],
@@ -177,6 +185,7 @@ async function loadBotConfig() {
   activeConfig = {
     botHeader: doc.botHeader ?? DEFAULT_CONFIG.botHeader,
     welcomeImageUrl: doc.welcomeImageUrl ?? DEFAULT_CONFIG.welcomeImageUrl,
+    welcomeMessage: doc.welcomeMessage ?? DEFAULT_CONFIG.welcomeMessage,
     menuIntro: doc.menuIntro ?? DEFAULT_CONFIG.menuIntro,
     menuFooter: doc.menuFooter ?? DEFAULT_CONFIG.menuFooter,
     extraMenus:
@@ -185,6 +194,7 @@ async function loadBotConfig() {
             id: m.id || String(Date.now()),
             label: m.label || "Menu Item",
             keywords: Array.isArray(m.keywords) ? m.keywords : [],
+            imageUrl: m.imageUrl || "",
             content: m.content || ""
           }))
         : JSON.parse(JSON.stringify(DEFAULT_CONFIG.extraMenus))
@@ -221,32 +231,44 @@ async function connectDB() {
   await loadBotConfig();
 }
 
-function buildMainMenuBody() {
+function buildPersonalizedWelcome(pushName) {
+  const safeName = (pushName || "").trim() || "Student";
+  const rawWelcome = (activeConfig.welcomeMessage || DEFAULT_CONFIG.welcomeMessage).trim();
+  return rawWelcome.replace(/<name>/gi, safeName);
+}
+
+function buildMainMenuBody(prefixGreeting = "") {
   const lines = (activeConfig.extraMenus || []).map((item, idx) => {
     const emoji = NUMBER_EMOJIS[idx] || `${idx + 1}.`;
     return `${emoji} *${item.label}*`;
   });
 
-  return `${activeConfig.menuIntro}\n\n${lines.join("\n")}\n\n${activeConfig.menuFooter}`;
+  const parts = [];
+  if (prefixGreeting) parts.push(prefixGreeting);
+  if (activeConfig.menuIntro) parts.push(activeConfig.menuIntro);
+  parts.push(lines.join("\n"));
+  if (activeConfig.menuFooter) parts.push(activeConfig.menuFooter);
+
+  return parts.join("\n\n");
 }
 
 function formatMessage(body) {
   return `${activeConfig.botHeader}\n\n${body}`;
 }
 
-async function sendBotReply(jid, body, useWelcomeImage = false) {
-  const fullText = formatMessage(body);
-  const imgUrl = (activeConfig.welcomeImageUrl || "").trim();
+async function sendMessageWithOptionalImage(jid, textBody, imageUrl = "") {
+  const fullText = formatMessage(textBody);
+  const cleanImg = String(imageUrl || "").trim();
 
-  if (useWelcomeImage && imgUrl) {
+  if (cleanImg) {
     try {
       await sock.sendMessage(jid, {
-        image: { url: imgUrl },
+        image: { url: cleanImg },
         caption: fullText
       });
       return;
     } catch (err) {
-      console.warn("Welcome image send failed, falling back to text:", err.message);
+      console.warn("Image send failed, falling back to text:", err.message);
     }
   }
 
@@ -338,19 +360,30 @@ async function startBot() {
           ? await UserSession.findOne({ jid })
           : null;
 
+      const isFirstTimeUser = !existingUser;
+      const userName = msg.pushName || existingUser?.pushName || "Student";
       const text = getMessageText(msg).toLowerCase();
       const menus = activeConfig.extraMenus || [];
+
       let body = buildMainMenuBody();
+      let selectedImageUrl = "";
       let matchedStep = "MAIN";
       const isMenuCommand = text === "0" || text === "menu" || text === "hi" || text === "hello";
 
-      if (isMenuCommand || !existingUser) {
+      if (isFirstTimeUser) {
+        const greeting = buildPersonalizedWelcome(userName);
+        body = buildMainMenuBody(greeting);
+        selectedImageUrl = activeConfig.welcomeImageUrl || "";
+        matchedStep = "MAIN";
+      } else if (isMenuCommand) {
         body = buildMainMenuBody();
+        selectedImageUrl = "";
         matchedStep = "MAIN";
       } else {
         const numIndex = parseInt(text, 10) - 1;
         if (!isNaN(numIndex) && numIndex >= 0 && numIndex < menus.length) {
           body = menus[numIndex].content || buildMainMenuBody();
+          selectedImageUrl = menus[numIndex].imageUrl || "";
           matchedStep = menus[numIndex].id || `ITEM_${numIndex + 1}`;
         } else {
           const keywordMatch = menus.find((item) =>
@@ -358,6 +391,7 @@ async function startBot() {
           );
           if (keywordMatch) {
             body = keywordMatch.content || buildMainMenuBody();
+            selectedImageUrl = keywordMatch.imageUrl || "";
             matchedStep = keywordMatch.id || "KEYWORD";
           }
         }
@@ -368,7 +402,7 @@ async function startBot() {
           { jid },
           {
             $set: {
-              pushName: msg.pushName || "",
+              pushName: msg.pushName || existingUser?.pushName || "",
               step: matchedStep,
               updatedAt: new Date()
             },
@@ -379,7 +413,7 @@ async function startBot() {
         );
       }
 
-      await sendBotReply(jid, body, !existingUser || isMenuCommand);
+      await sendMessageWithOptionalImage(jid, body, selectedImageUrl);
     });
   } finally {
     isStartingBot = false;
@@ -420,6 +454,7 @@ app.post("/api/admin/save", async (req, res) => {
                 .split(",")
                 .map((k) => k.trim())
                 .filter(Boolean),
+          imageUrl: String(m.imageUrl || "").trim(),
           content: String(m.content || "")
         }))
       : activeConfig.extraMenus;
@@ -427,6 +462,7 @@ app.post("/api/admin/save", async (req, res) => {
     activeConfig = {
       botHeader: config.botHeader ?? activeConfig.botHeader,
       welcomeImageUrl: String(config.welcomeImageUrl ?? activeConfig.welcomeImageUrl ?? "").trim(),
+      welcomeMessage: String(config.welcomeMessage ?? activeConfig.welcomeMessage ?? DEFAULT_CONFIG.welcomeMessage),
       menuIntro: config.menuIntro ?? activeConfig.menuIntro,
       menuFooter: config.menuFooter ?? activeConfig.menuFooter,
       extraMenus: sanitizedMenus
