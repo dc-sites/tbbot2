@@ -10,8 +10,7 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion,
-  BufferJSON
+  fetchLatestBaileysVersion
 } = require("@whiskeysockets/baileys");
 
 process.on("unhandledRejection", (reason) => {
@@ -163,10 +162,12 @@ const BotConfig = mongoose.model("BotConfig", BotConfigSchema);
 
 const BotAuthSchema = new mongoose.Schema({
   key: { type: String, unique: true, default: "tb_session" },
-  credsJson: String,
+  filesMap: { type: Object, default: {} },
   updatedAt: { type: Date, default: Date.now }
 });
 const BotAuth = mongoose.model("BotAuth", BotAuthSchema);
+
+const AUTH_DIR = path.join(__dirname, "auth_tb_bot");
 
 let activeConfig = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
 let sock = null;
@@ -206,18 +207,45 @@ async function getRegisteredUsersCount() {
   return await UserSession.countDocuments({});
 }
 
+async function saveAllAuthFilesToDB() {
+  if (mongoose.connection.readyState !== 1) return;
+  if (!fs.existsSync(AUTH_DIR)) return;
+
+  const files = fs.readdirSync(AUTH_DIR);
+  const filesMap = {};
+
+  for (const file of files) {
+    const fullPath = path.join(AUTH_DIR, file);
+    if (fs.statSync(fullPath).isFile()) {
+      filesMap[file] = fs.readFileSync(fullPath, "utf8");
+    }
+  }
+
+  if (Object.keys(filesMap).length > 0) {
+    await BotAuth.findOneAndUpdate(
+      { key: "tb_session" },
+      { filesMap, updatedAt: new Date() },
+      { upsert: true }
+    );
+  }
+}
+
 async function restoreAuthFromDB() {
   if (mongoose.connection.readyState !== 1) return;
-  const authDir = path.join(__dirname, "auth_tb_bot");
-  const credsPath = path.join(authDir, "creds.json");
+  const credsPath = path.join(AUTH_DIR, "creds.json");
   if (fs.existsSync(credsPath)) return;
 
   const saved = await BotAuth.findOne({ key: "tb_session" });
-  if (saved?.credsJson) {
-    fs.mkdirSync(authDir, { recursive: true });
-    const parsed = JSON.parse(saved.credsJson, BufferJSON.reviver);
-    fs.writeFileSync(credsPath, JSON.stringify(parsed, BufferJSON.replacer, 2));
-    console.log("Restored WhatsApp session credentials from MongoDB");
+  const filesMap = saved?.filesMap;
+
+  if (filesMap && typeof filesMap === "object" && Object.keys(filesMap).length > 0) {
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    for (const [file, content] of Object.entries(filesMap)) {
+      if (typeof content === "string") {
+        fs.writeFileSync(path.join(AUTH_DIR, file), content, "utf8");
+      }
+    }
+    console.log(`Restored ${Object.keys(filesMap).length} WhatsApp session files from MongoDB`);
   }
 }
 
@@ -307,14 +335,7 @@ async function startBot() {
 
     sock.ev.on("creds.update", async () => {
       await saveCreds();
-      if (mongoose.connection.readyState === 1 && sock?.authState?.creds) {
-        const serialized = JSON.stringify(sock.authState.creds, BufferJSON.replacer);
-        await BotAuth.findOneAndUpdate(
-          { key: "tb_session" },
-          { credsJson: serialized, updatedAt: new Date() },
-          { upsert: true }
-        );
-      }
+      await saveAllAuthFilesToDB();
     });
 
     sock.ev.on("connection.update", async (update) => {
@@ -331,12 +352,13 @@ async function startBot() {
         latestPairingCode = null;
         connectionStatus = "Connected (TB WHATSAPP BOT Online)";
         io.emit("connected", { status: connectionStatus });
+        await saveAllAuthFilesToDB();
       } else if (connection === "close") {
         connectionStatus = "Disconnected";
         io.emit("status", { status: connectionStatus, qr: latestQR, pairingCode: latestPairingCode });
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         if (statusCode === DisconnectReason.loggedOut) {
-          fs.rmSync(path.join(__dirname, "auth_tb_bot"), { recursive: true, force: true });
+          fs.rmSync(AUTH_DIR, { recursive: true, force: true });
           if (mongoose.connection.readyState === 1) {
             await BotAuth.deleteOne({ key: "tb_session" });
           }
@@ -580,6 +602,10 @@ app.get("/api/state", (req, res) => {
 
 app.get("/admin", (req, res) => {
   res.sendFile(path.join(__dirname, "admin.html"));
+});
+
+app.get("/health", (req, res) => {
+  res.status(200).json({ ok: true, status: connectionStatus });
 });
 
 io.on("connection", (socket) => {
