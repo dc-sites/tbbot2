@@ -156,11 +156,29 @@
       width: 100%;
     }
     .btn-save:hover { background: #16a34a; }
+    .btn-broadcast {
+      background: #f59e0b;
+      color: #1c1917;
+      border: none;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-weight: bold;
+      font-size: 15px;
+      cursor: pointer;
+      width: 100%;
+    }
+    .btn-broadcast:hover { background: #d97706; }
     .status-msg {
       margin-top: 12px;
       text-align: center;
       font-size: 14px;
       font-weight: 600;
+    }
+    .hint {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: -8px;
+      margin-bottom: 14px;
     }
     footer {
       text-align: center;
@@ -184,7 +202,7 @@
     <div class="header-bar">
       <div>
         <h2>TB WHATSAPP BOT — Admin Panel</h2>
-        <small style="color:#94a3b8;">Menus, Schedules & Registered Users</small>
+        <small style="color:#94a3b8;">Menus, Welcome Image & Broadcast Messaging</small>
       </div>
       <a href="/" class="nav-link">← QR & Pairing Page</a>
     </div>
@@ -209,7 +227,28 @@
         </div>
       </div>
 
+      <!-- Broadcast Card -->
       <div class="card">
+        <h3 style="margin-top:0; color:#fbbf24;">📢 Broadcast Message (සියලුම Registered Users ලට)</h3>
+        <label>Broadcast Image Direct Link (Postimages Direct Link - Optional)</label>
+        <input type="text" id="broadcastImageUrl" placeholder="https://i.postimg.cc/.../poster.jpg" />
+        <div class="hint">Image එකක් නැතිව text පමණක් යැවීමට නම් මෙය හිස්ව තබන්න.</div>
+
+        <label>Broadcast Message / Caption</label>
+        <textarea id="broadcastMessage" placeholder="උදා: අද රාත්‍රී 7.30ට 2028 Level Up Paper Discussion පැවැත්වේ..."></textarea>
+
+        <button type="button" class="btn-broadcast" id="broadcastBtn" onclick="sendBroadcast()">🚀 Send Broadcast to All Users</button>
+        <div id="broadcastStatus" class="status-msg"></div>
+      </div>
+
+      <!-- Menu & Welcome Image Config Card -->
+      <div class="card">
+        <h3 style="margin-top:0; color:#38bdf8;">⚙️ Bot Settings & Menu Options</h3>
+
+        <label>Welcome Image Direct Link (Postimages Direct Link - Optional)</label>
+        <input type="text" id="welcomeImageUrl" placeholder="https://i.postimg.cc/.../welcome.png" />
+        <div class="hint">සිසුන් පළමු වරට හෝ menu ඉල්ලූ විට main menu එක සමඟ මෙම photo එක යැවේ.</div>
+
         <label>Bot Header</label>
         <textarea id="botHeader"></textarea>
 
@@ -260,6 +299,7 @@
 
         document.getElementById("totalUsersCount").textContent = data.totalUsers ?? 0;
         const c = data.config || {};
+        document.getElementById("welcomeImageUrl").value = c.welcomeImageUrl || "";
         document.getElementById("botHeader").value = c.botHeader || "";
         document.getElementById("menuIntro").value = c.menuIntro || "";
         document.getElementById("menuFooter").value = c.menuFooter || "";
@@ -336,6 +376,7 @@
       saveStatus.textContent = "සුරකිමින් පවතී...";
 
       const config = {
+        welcomeImageUrl: document.getElementById("welcomeImageUrl").value.trim(),
         botHeader: document.getElementById("botHeader").value,
         menuIntro: document.getElementById("menuIntro").value,
         menuFooter: document.getElementById("menuFooter").value,
@@ -363,6 +404,48 @@
       } catch (err) {
         saveStatus.style.color = "#f87171";
         saveStatus.textContent = "❌ Request failed";
+      }
+    }
+
+    async function sendBroadcast() {
+      const broadcastStatus = document.getElementById("broadcastStatus");
+      const broadcastBtn = document.getElementById("broadcastBtn");
+      const imageUrl = document.getElementById("broadcastImageUrl").value.trim();
+      const messageText = document.getElementById("broadcastMessage").value.trim();
+
+      if (!imageUrl && !messageText) {
+        broadcastStatus.style.color = "#f87171";
+        broadcastStatus.textContent = "❌ Message එකක් හෝ Image URL එකක් ඇතුළත් කරන්න.";
+        return;
+      }
+
+      broadcastBtn.disabled = true;
+      broadcastStatus.style.color = "#fbbf24";
+      broadcastStatus.textContent = "⏳ Broadcast යවමින් පවතී... කරුණාකර රැඳී සිටින්න.";
+
+      try {
+        const res = await fetch("/api/admin/broadcast", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            password: savedPassword,
+            imageUrl,
+            messageText
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          broadcastStatus.style.color = "#4ade80";
+          broadcastStatus.textContent = "✅ " + data.message + (data.failedCount ? ` (Failed: ${data.failedCount})` : "");
+        } else {
+          broadcastStatus.style.color = "#f87171";
+          broadcastStatus.textContent = "❌ " + (data.error || "Broadcast අසාර්ථකයි");
+        }
+      } catch (err) {
+        broadcastStatus.style.color = "#f87171";
+        broadcastStatus.textContent = "❌ Request failed";
+      } finally {
+        broadcastBtn.disabled = false;
       }
     }
   </script>
