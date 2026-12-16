@@ -202,7 +202,7 @@
     <div class="header-bar">
       <div>
         <h2>TB WHATSAPP BOT — Admin Panel</h2>
-        <small style="color:#94a3b8;">Menus, Welcome Image & Broadcast Messaging</small>
+        <small style="color:#94a3b8;">Welcome Message, Option Images & Broadcast</small>
       </div>
       <a href="/" class="nav-link">← QR & Pairing Page</a>
     </div>
@@ -232,22 +232,24 @@
         <h3 style="margin-top:0; color:#fbbf24;">📢 Broadcast Message (සියලුම Registered Users ලට)</h3>
         <label>Broadcast Image Direct Link (Postimages Direct Link - Optional)</label>
         <input type="text" id="broadcastImageUrl" placeholder="https://i.postimg.cc/.../poster.jpg" />
-        <div class="hint">Image එකක් නැතිව text පමණක් යැවීමට නම් මෙය හිස්ව තබන්න.</div>
 
         <label>Broadcast Message / Caption</label>
-        <textarea id="broadcastMessage" placeholder="උදා: අද රාත්‍රී 7.30ට 2028 Level Up Paper Discussion පැවැත්වේ..."></textarea>
+        <textarea id="broadcastMessage" placeholder="Broadcast message එක මෙහි ලියන්න..."></textarea>
 
         <button type="button" class="btn-broadcast" id="broadcastBtn" onclick="sendBroadcast()">🚀 Send Broadcast to All Users</button>
         <div id="broadcastStatus" class="status-msg"></div>
       </div>
 
-      <!-- Menu & Welcome Image Config Card -->
+      <!-- Welcome & Menu Config Card -->
       <div class="card">
-        <h3 style="margin-top:0; color:#38bdf8;">⚙️ Bot Settings & Menu Options</h3>
+        <h3 style="margin-top:0; color:#38bdf8;">⚙️ Welcome & Menu Settings</h3>
 
-        <label>Welcome Image Direct Link (Postimages Direct Link - Optional)</label>
+        <label>Welcome Message (පළමු වරට message කරන විට - <code>&lt;name&gt;</code> යොදන්න)</label>
+        <textarea id="welcomeMessage" style="min-height:85px;" placeholder="ආයුබෝවන් <name> !"></textarea>
+        <div class="hint">උදා: <code>ආයුබෝවන් &lt;name&gt; !</code> ලෙස ලියූ විට WhatsApp නම ස්වයංක්‍රීයව ඇතුළත් වේ.</div>
+
+        <label>Welcome Image Direct Link (Postimages Direct Link - පළමු message එකට පමණි)</label>
         <input type="text" id="welcomeImageUrl" placeholder="https://i.postimg.cc/.../welcome.png" />
-        <div class="hint">සිසුන් පළමු වරට හෝ menu ඉල්ලූ විට main menu එක සමඟ මෙම photo එක යැවේ.</div>
 
         <label>Bot Header</label>
         <textarea id="botHeader"></textarea>
@@ -258,7 +260,7 @@
         <label>Main Menu Footer Text</label>
         <input type="text" id="menuFooter" />
 
-        <h3 style="color:#38bdf8; margin-top: 20px;">Menu Options (අංක 1, 2, 3... පිළිවෙළට)</h3>
+        <h3 style="color:#38bdf8; margin-top: 20px;">Menu Options (සෑම Option එකකටම Image එකක් දිය හැක)</h3>
         <div id="menuListContainer"></div>
 
         <button type="button" class="btn-add" onclick="addMenuItem()">+ Add New Menu Item</button>
@@ -299,6 +301,7 @@
 
         document.getElementById("totalUsersCount").textContent = data.totalUsers ?? 0;
         const c = data.config || {};
+        document.getElementById("welcomeMessage").value = c.welcomeMessage || "";
         document.getElementById("welcomeImageUrl").value = c.welcomeImageUrl || "";
         document.getElementById("botHeader").value = c.botHeader || "";
         document.getElementById("menuIntro").value = c.menuIntro || "";
@@ -328,6 +331,9 @@
           <label>Menu Label (Main Menu එකේ පෙනෙන නම)</label>
           <input type="text" value="${escapeHtml(item.label || "")}" onchange="updateField(${index}, 'label', this.value)" />
 
+          <label>Option Image Direct Link (Postimages Direct Link - Optional)</label>
+          <input type="text" value="${escapeHtml(item.imageUrl || "")}" placeholder="https://i.postimg.cc/.../option.jpg" onchange="updateField(${index}, 'imageUrl', this.value)" />
+
           <label>Keywords (කොමාවලින් වෙන් කරන්න - උදා: fee, class, link)</label>
           <input type="text" value="${escapeHtml(kwString)}" onchange="updateField(${index}, 'keywords', this.value)" />
 
@@ -352,6 +358,7 @@
         id: "custom_" + Date.now(),
         label: "New Option",
         keywords: [],
+        imageUrl: "",
         content: "මෙහි අදාළ විස්තරය ඇතුළත් කරන්න.\n\n0️⃣ ප්‍රධාන මෙනුවට (Main Menu)"
       });
       renderMenuItems();
@@ -376,6 +383,7 @@
       saveStatus.textContent = "සුරකිමින් පවතී...";
 
       const config = {
+        welcomeMessage: document.getElementById("welcomeMessage").value,
         welcomeImageUrl: document.getElementById("welcomeImageUrl").value.trim(),
         botHeader: document.getElementById("botHeader").value,
         menuIntro: document.getElementById("menuIntro").value,
