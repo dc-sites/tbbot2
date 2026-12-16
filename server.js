@@ -28,6 +28,7 @@ app.use(express.static(__dirname));
 const DEFAULT_CONFIG = {
   key: "main_config",
   botHeader: `*TB WHATSAPP BOT* 🤖\n*NEXT LEVEL COMBINED MATHS*\nEng | *THARAKA B. JAYATHILAKE*\n🌐 *TBMATHS.LK*`,
+  welcomeImageUrl: "",
   menuIntro: `ආයුබෝවන්! ඔබට අවශ්‍ය තොරතුර අංකයෙන් තෝරන්න:`,
   menuFooter: `_"menu"_ හෝ *"0"* ටයිප් කර නැවත ප්‍රධාන මෙනුවට එන්න.`,
   extraMenus: [
@@ -129,6 +130,7 @@ const UserSession = mongoose.model("UserSession", UserSessionSchema);
 const BotConfigSchema = new mongoose.Schema({
   key: { type: String, unique: true, default: "main_config" },
   botHeader: String,
+  welcomeImageUrl: { type: String, default: "" },
   menuIntro: String,
   menuFooter: String,
   extraMenus: [
@@ -156,6 +158,7 @@ let latestQR = null;
 let latestPairingCode = null;
 let connectionStatus = "Disconnected";
 let isStartingBot = false;
+let isBroadcasting = false;
 
 async function loadBotConfig() {
   if (mongoose.connection.readyState !== 1) return;
@@ -165,6 +168,7 @@ async function loadBotConfig() {
   }
   activeConfig = {
     botHeader: doc.botHeader ?? DEFAULT_CONFIG.botHeader,
+    welcomeImageUrl: doc.welcomeImageUrl ?? DEFAULT_CONFIG.welcomeImageUrl,
     menuIntro: doc.menuIntro ?? DEFAULT_CONFIG.menuIntro,
     menuFooter: doc.menuFooter ?? DEFAULT_CONFIG.menuFooter,
     extraMenus:
@@ -220,6 +224,25 @@ function buildMainMenuBody() {
 
 function formatMessage(body) {
   return `${activeConfig.botHeader}\n\n${body}`;
+}
+
+async function sendBotReply(jid, body, useWelcomeImage = false) {
+  const fullText = formatMessage(body);
+  const imgUrl = (activeConfig.welcomeImageUrl || "").trim();
+
+  if (useWelcomeImage && imgUrl) {
+    try {
+      await sock.sendMessage(jid, {
+        image: { url: imgUrl },
+        caption: fullText
+      });
+      return;
+    } catch (err) {
+      console.warn("Welcome image send failed, falling back to text:", err.message);
+    }
+  }
+
+  await sock.sendMessage(jid, { text: fullText });
 }
 
 function getMessageText(msg) {
@@ -302,12 +325,18 @@ async function startBot() {
       const jid = msg.key.remoteJid;
       if (!jid || jid.endsWith("@g.us")) return;
 
+      const existingUser =
+        mongoose.connection.readyState === 1
+          ? await UserSession.findOne({ jid })
+          : null;
+
       const text = getMessageText(msg).toLowerCase();
       const menus = activeConfig.extraMenus || [];
       let body = buildMainMenuBody();
       let matchedStep = "MAIN";
+      const isMenuCommand = text === "0" || text === "menu" || text === "hi" || text === "hello";
 
-      if (text === "0" || text === "menu" || text === "hi" || text === "hello") {
+      if (isMenuCommand || !existingUser) {
         body = buildMainMenuBody();
         matchedStep = "MAIN";
       } else {
@@ -342,14 +371,14 @@ async function startBot() {
         );
       }
 
-      await sock.sendMessage(jid, { text: formatMessage(body) });
+      await sendBotReply(jid, body, !existingUser || isMenuCommand);
     });
   } finally {
     isStartingBot = false;
   }
 }
 
-// --- Admin Config & Stats APIs ---
+// --- Admin Config, Stats & Broadcast APIs ---
 app.post("/api/admin/login", async (req, res) => {
   try {
     const { password } = req.body;
@@ -358,19 +387,6 @@ app.post("/api/admin/login", async (req, res) => {
     }
     const totalUsers = await getRegisteredUsersCount();
     return res.json({ ok: true, config: activeConfig, totalUsers });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-app.get("/api/admin/stats", async (req, res) => {
-  try {
-    const password = req.headers["x-admin-password"];
-    if (password !== ADMIN_PASSWORD) {
-      return res.status(401).json({ error: "අවසර නැත (Invalid Password)" });
-    }
-    const totalUsers = await getRegisteredUsersCount();
-    return res.json({ ok: true, totalUsers });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -402,6 +418,7 @@ app.post("/api/admin/save", async (req, res) => {
 
     activeConfig = {
       botHeader: config.botHeader ?? activeConfig.botHeader,
+      welcomeImageUrl: String(config.welcomeImageUrl ?? activeConfig.welcomeImageUrl ?? "").trim(),
       menuIntro: config.menuIntro ?? activeConfig.menuIntro,
       menuFooter: config.menuFooter ?? activeConfig.menuFooter,
       extraMenus: sanitizedMenus
@@ -419,6 +436,73 @@ app.post("/api/admin/save", async (req, res) => {
     res.json({ ok: true, message: "සියලුම වෙනස්කම් සජීවීව සුරැකිණි!", totalUsers });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/admin/broadcast", async (req, res) => {
+  try {
+    const { password, messageText, imageUrl } = req.body;
+    if (password !== ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "අවසර නැත (Invalid Password)" });
+    }
+    if (!sock || !connectionStatus.startsWith("Connected")) {
+      return res.status(400).json({ error: "WhatsApp Bot දැනට සම්බන්ධ වී නැත." });
+    }
+    if (isBroadcasting) {
+      return res.status(409).json({ error: "Broadcast එකක් දැනටමත් ක්‍රියාත්මක වෙමින් පවතී." });
+    }
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(400).json({ error: "MongoDB සම්බන්ධ වී නැත." });
+    }
+
+    const cleanText = String(messageText || "").trim();
+    const cleanImgUrl = String(imageUrl || "").trim();
+
+    if (!cleanText && !cleanImgUrl) {
+      return res.status(400).json({ error: "Broadcast Message එකක් හෝ Image URL එකක් ඇතුළත් කරන්න." });
+    }
+
+    const users = await UserSession.find({}, { jid: 1 }).lean();
+    if (!users.length) {
+      return res.status(400).json({ error: "Registered WhatsApp users කිසිවෙක් හමු නොවීය." });
+    }
+
+    isBroadcasting = true;
+    let sentCount = 0;
+    let failedCount = 0;
+
+    try {
+      for (const u of users) {
+        if (!u.jid || u.jid.endsWith("@g.us")) continue;
+        try {
+          if (cleanImgUrl) {
+            await sock.sendMessage(u.jid, {
+              image: { url: cleanImgUrl },
+              caption: cleanText || undefined
+            });
+          } else {
+            await sock.sendMessage(u.jid, { text: cleanText });
+          }
+          sentCount++;
+        } catch (err) {
+          failedCount++;
+        }
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    } finally {
+      isBroadcasting = false;
+    }
+
+    return res.json({
+      ok: true,
+      totalTargets: users.length,
+      sentCount,
+      failedCount,
+      message: `Broadcast සම්පූර්ණයි! යැවූ ගණන: ${sentCount} / ${users.length}`
+    });
+  } catch (err) {
+    isBroadcasting = false;
+    return res.status(500).json({ error: err.message });
   }
 });
 
